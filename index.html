@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kinetic Chronography</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%230c1018' stroke='%23e6b86a' stroke-width='4'/%3E%3Cline x1='32' y1='32' x2='32' y2='14' stroke='%234de0d6' stroke-width='4' stroke-linecap='round'/%3E%3Cline x1='32' y1='32' x2='46' y2='38' stroke='%23e6b86a' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23f5f1e6'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <section class="stage-frame" aria-label="Kinetic Chronography game screen">
+      <canvas id="game-canvas" tabindex="0" aria-label="2D game canvas"></canvas>
+
+      <!-- Lightweight HUD bar (shown during active play / pause) -->
+      <header class="hud" id="hud" aria-live="polite" hidden>
+        <div class="hud-group">
+          <div class="hud-stat">
+            <span class="hud-label">SCORE</span>
+            <span class="hud-value" id="hud-score">0</span>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">BEST</span>
+            <span class="hud-value hud-value--gold" id="hud-best">0</span>
+          </div>
+          <div class="hud-stat hud-stat--compact">
+            <span class="hud-label">COMBO</span>
+            <span class="hud-value hud-value--teal" id="hud-combo">x1</span>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div class="integrity-wrap" aria-label="Shield integrity">
+            <span class="hud-label">INTEGRITY</span>
+            <div class="integrity-pips" id="hud-integrity">
+              <span class="pip pip--active"></span>
+              <span class="pip pip--active"></span>
+              <span class="pip pip--active"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-group hud-group--right">
+          <div class="hud-stat hud-stat--compact">
+            <span class="hud-label">TIME</span>
+            <span class="hud-value" id="hud-time">00:00</span>
+          </div>
+          <button class="icon-btn" id="btn-mute" type="button" title="Toggle Audio (M)" aria-label="Toggle audio">
+            <span id="mute-label">SFX</span>
+          </button>
+          <button class="icon-btn" id="btn-pause" type="button" title="Pause (P / Esc)" aria-label="Pause game">
+            II
+          </button>
+        </div>
+      </header>
+
+      <!-- Start Menu Overlay -->
+      <div class="overlay" id="overlay-menu">
+        <div class="overlay-card">
+          <p class="eyebrow">PRECISION 2D CANVAS ENGINE</p>
+          <h1 class="title">Kinetic<br /><span>Chronography</span></h1>
+          <p class="subtitle">
+            Navigate the live chronograph dial, collect luminous kinetic orbs to build your multiplier, and dash through incoming sweep shards.
+          </p>
+
+          <button class="primary-btn" id="btn-start" type="button">
+            Start Run
+          </button>
+
+          <div class="controls-grid" aria-label="Game controls">
+            <div class="control-chip">
+              <kbd>W A S D</kbd> / <kbd>&larr;&uarr;&darr;&rarr;</kbd>
+              <span>Move</span>
+            </div>
+            <div class="control-chip">
+              <kbd>Space</kbd> / <kbd>Shift</kbd>
+              <span>Kinetic Dash</span>
+            </div>
+            <div class="control-chip">
+              <kbd>P</kbd> / <kbd>Esc</kbd>
+              <span>Pause</span>
+            </div>
+            <div class="control-chip">
+              <kbd>T</kbd> / <kbd>F3</kbd>
+              <span>Loop Telemetry</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div class="overlay overlay--dim" id="overlay-pause" hidden>
+        <div class="overlay-card overlay-card--compact">
+          <p class="eyebrow">CHRONOGRAPH HALTED</p>
+          <h2 class="overlay-heading">Paused</h2>
+          <div class="overlay-actions">
+            <button class="primary-btn" id="btn-resume" type="button">Resume</button>
+            <button class="secondary-btn" id="btn-pause-restart" type="button">Restart</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div class="overlay overlay--dim" id="overlay-gameover" hidden>
+        <div class="overlay-card overlay-card--compact">
+          <p class="eyebrow eyebrow--danger">MOVEMENT DESYNCHRONIZED</p>
+          <h2 class="overlay-heading">Run Complete</h2>
+
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="hud-label">SCORE</span>
+              <span class="summary-value" id="final-score">0</span>
+            </div>
+            <div class="summary-item">
+              <span class="hud-label">BEST</span>
+              <span class="summary-value hud-value--gold" id="final-best">0</span>
+            </div>
+            <div class="summary-item">
+              <span class="hud-label">TIME</span>
+              <span class="summary-value" id="final-time">00:00</span>
+            </div>
+            <div class="summary-item">
+              <span class="hud-label">MAX COMBO</span>
+              <span class="summary-value hud-value--teal" id="final-combo">x1</span>
+            </div>
+          </div>
+
+          <div class="overlay-actions">
+            <button class="primary-btn" id="btn-restart" type="button">Play Again</button>
+            <button class="secondary-btn" id="btn-menu" type="button">Title</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtle live hint when playing -->
+      <footer class="bottom-hint" id="bottom-hint" hidden>
+        <span>Move: WASD / Arrows or Drag</span>
+        <span class="dot">&bull;</span>
+        <span>Dash: Space / Shift</span>
+        <span class="dot">&bull;</span>
+        <span>Telemetry: T / F3</span>
+      </footer>
+    </section>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
