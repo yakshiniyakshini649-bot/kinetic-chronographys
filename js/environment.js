@@ -72,6 +72,14 @@
       this.windStreaks = [];
       this.steam = [];
 
+      // Interactive crank & mechanism state
+      this.selectedCrankIndex = 0;
+      this.draggingCrankIndex = -1;
+      this.dragAngle = 0;
+      this.hoveredTarget = null;
+      this.interactionSparks = [];
+      this.statusToast = null;
+
       this._buildLayout(width, height);
       this._seedWindStreaks();
     }
@@ -314,6 +322,8 @@
       const hCrankR = Math.min(18 * s, gCrankL.radius * 0.52);
       const hRodLen = 64 * s;
       this.cranks.push({
+        id: "CRANK-A",
+        label: "LEFT CRANK",
         axis: "horizontal",
         gear: gCrankL,
         crankRadius: hCrankR,
@@ -321,6 +331,15 @@
         pistonW: 22 * s,
         pistonH: 18 * s,
         dir: 1,
+        manualAngle: 0,
+        angularVelocity: 0,
+        targetAngle: Math.PI * 0.25,
+        tolerance: 0.42,
+        aligned: false,
+        charge: 0.35,
+        activeFlash: 0,
+        resultType: null,
+        resultTimer: 0,
         strokePhase: 0,
         lastPuffCycle: -1,
       });
@@ -329,6 +348,8 @@
       const vCrankR = Math.min(16 * s, gRightCrank.radius * 0.5);
       const vRodLen = 58 * s;
       this.cranks.push({
+        id: "CRANK-B",
+        label: "RIGHT CRANK",
         axis: "vertical",
         gear: gRightCrank,
         crankRadius: vCrankR,
@@ -336,6 +357,15 @@
         pistonW: 20 * s,
         pistonH: 18 * s,
         dir: -1,
+        manualAngle: 0,
+        angularVelocity: 0,
+        targetAngle: -Math.PI * 0.5,
+        tolerance: 0.42,
+        aligned: false,
+        charge: 0.35,
+        activeFlash: 0,
+        resultType: null,
+        resultTimer: 0,
         strokePhase: 0,
         lastPuffCycle: -1,
       });
@@ -544,6 +574,46 @@
         g.angle = g.phase + this.driveAngle * g.speedRatio;
       }
 
+      // Apply momentum physics, manual crank rotation, alignment check & result timers
+      for (let i = 0; i < this.cranks.length; i++) {
+        const ck = this.cranks[i];
+        if (Math.abs(ck.angularVelocity || 0) > 0.001) {
+          ck.manualAngle = (ck.manualAngle || 0) + ck.angularVelocity * step;
+          ck.angularVelocity *= Math.exp(-3.2 * step);
+        } else {
+          ck.angularVelocity = 0;
+        }
+        ck.gear.angle += ck.manualAngle || 0;
+        ck.aligned = this._isCrankAligned(ck);
+        ck.activeFlash = Math.max(0, (ck.activeFlash || 0) - step * 2.1);
+        if (ck.resultTimer > 0) {
+          ck.resultTimer = Math.max(0, ck.resultTimer - dt);
+          if (ck.resultTimer === 0) {
+            ck.resultType = null;
+          }
+        }
+      }
+
+      // Decay interaction toast & sparks
+      if (this.statusToast) {
+        this.statusToast.timer -= dt;
+        if (this.statusToast.timer <= 0) {
+          this.statusToast = null;
+        }
+      }
+      for (let i = this.interactionSparks.length - 1; i >= 0; i--) {
+        const sp = this.interactionSparks[i];
+        sp.age += step;
+        if (sp.age >= sp.life) {
+          this.interactionSparks.splice(i, 1);
+          continue;
+        }
+        sp.x += sp.vx * step;
+        sp.y += sp.vy * step;
+        sp.vx *= 0.92;
+        sp.vy *= 0.92;
+      }
+
       // Update wind turbines
       for (let i = 0; i < this.turbines.length; i++) {
         const tb = this.turbines[i];
@@ -655,6 +725,211 @@
       });
     }
 
+    _emitSparks(x, y, count, color) {
+      for (let i = 0; i < count; i++) {
+        if (this.interactionSparks.length >= 48) break;
+        const a = Math.random() * Math.PI * 2;
+        const spd = 45 + Math.random() * 110;
+        this.interactionSparks.push({
+          x: x,
+          y: y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          color: color || P.brassLight,
+          size: (1.5 + Math.random() * 2) * this.scale,
+          age: 0,
+          life: 0.28 + Math.random() * 0.22,
+        });
+      }
+    }
+
+    showToast(text, color) {
+      this.statusToast = {
+        text: text,
+        color: color || P.brassLight,
+        timer: 2.1,
+        duration: 2.1,
+      };
+    }
+
+    hitTestInteractive(x, y) {
+      // Priority 1: Cranks (generous grab radius around crank gear)
+      for (let i = 0; i < this.cranks.length; i++) {
+        const ck = this.cranks[i];
+        const hitR = ck.gear.radius + 16 * this.scale;
+        if (Math.hypot(x - ck.gear.x, y - ck.gear.y) <= hitR) {
+          return {
+            kind: "crank",
+            index: i,
+            x: ck.gear.x,
+            y: ck.gear.y,
+            radius: hitR,
+            label: ck.id + " (" + ck.label + ")",
+            hint: "DRAG / Q-E ROTATE • F ACTIVATE",
+          };
+        }
+      }
+
+      // Priority 2: Relay Stations
+      for (let i = 0; i < this.relays.length; i++) {
+        const r = this.relays[i];
+        const hitR = r.radius + 12 * this.scale;
+        if (Math.hypot(x - r.x, y - r.y) <= hitR) {
+          return {
+            kind: "relay",
+            index: i,
+            x: r.x,
+            y: r.y,
+            radius: hitR,
+            label: "RELAY " + r.id,
+            hint: "CLICK TO ACTIVATE",
+          };
+        }
+      }
+
+      // Priority 3: Brass Machines
+      for (let i = 0; i < this.machines.length; i++) {
+        const m = this.machines[i];
+        if (x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h) {
+          return {
+            kind: "machine",
+            index: i,
+            x: m.x + m.w * 0.5,
+            y: m.y + m.h * 0.5,
+            radius: Math.max(m.w, m.h) * 0.56,
+            label: m.label,
+            hint: "CLICK TO ACTIVATE",
+          };
+        }
+      }
+
+      return null;
+    }
+
+    selectCrank(index) {
+      if (index < 0 || index >= this.cranks.length) return;
+      this.selectedCrankIndex = index;
+      const ck = this.cranks[index];
+      ck.activeFlash = 0.7;
+      this.showToast(ck.id + " SELECTED • Q/E OR DRAG TO ROTATE • F TO ACTIVATE", P.brassLight);
+    }
+
+    cycleCrank() {
+      if (!this.cranks.length) return;
+      const next = (this.selectedCrankIndex + 1) % this.cranks.length;
+      this.selectCrank(next);
+    }
+
+    _angleDiff(a, b) {
+      let d = a - b;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    }
+
+    _isCrankAligned(ck) {
+      return Math.abs(this._angleDiff(ck.gear.angle, ck.targetAngle || 0)) <= (ck.tolerance || 0.42);
+    }
+
+    rotateSelectedCrank(deltaAngle) {
+      const ck = this.cranks[this.selectedCrankIndex];
+      if (!ck || deltaAngle === 0) return;
+      ck.manualAngle = (ck.manualAngle || 0) + deltaAngle;
+      ck.angularVelocity = clamp((ck.angularVelocity || 0) + deltaAngle * 4.5, -5.5, 5.5);
+      ck.gear.angle += deltaAngle;
+      ck.aligned = this._isCrankAligned(ck);
+      ck.charge = clamp((ck.charge || 0) + Math.abs(deltaAngle) * 0.14, 0, 1);
+      ck.activeFlash = Math.max(ck.activeFlash, 0.45);
+      this.windBoost = Math.min(1.5, this.windBoost + Math.abs(deltaAngle) * 0.16);
+      const kin = this._getCrankKinematics(ck);
+      if (Math.random() < 0.35) {
+        this._emitSparks(kin.pinX, kin.pinY, 2, ck.aligned ? "#39e59f" : P.brassLight);
+      }
+    }
+
+    setCrankTargetAngle(index, worldAngle) {
+      const ck = this.cranks[index];
+      if (!ck) return;
+      const baseAngle = ck.gear.phase + this.driveAngle * ck.gear.speedRatio;
+      const prevAngle = ck.gear.angle;
+      const delta = this._angleDiff(worldAngle, prevAngle);
+
+      ck.manualAngle = worldAngle - baseAngle;
+      ck.angularVelocity = clamp(delta * 10, -6.0, 6.0);
+      ck.gear.angle = worldAngle;
+      ck.aligned = this._isCrankAligned(ck);
+      this.dragAngle = worldAngle;
+      ck.charge = clamp((ck.charge || 0) + Math.abs(delta) * 0.16, 0, 1);
+      ck.activeFlash = 0.65;
+      this.windBoost = Math.min(1.5, this.windBoost + Math.abs(delta) * 0.18);
+
+      const kin = this._getCrankKinematics(ck);
+      if (Math.abs(delta) > 0.08) {
+        this._emitSparks(kin.pinX, kin.pinY, 3, ck.aligned ? "#39e59f" : P.brassLight);
+      }
+    }
+
+    activateSelectedCrank() {
+      const ck = this.cranks[this.selectedCrankIndex];
+      if (!ck) return null;
+      const kin = this._getCrankKinematics(ck);
+
+      if (this._isCrankAligned(ck)) {
+        // SUCCESS: aligned with target notch!
+        const power = 0.9 + (ck.charge || 0) * 0.9;
+        ck.charge = 0.15;
+        ck.activeFlash = 1;
+        ck.resultType = "success";
+        ck.resultTimer = 1.1;
+        // Shift target notch to a fresh angle for the next alignment
+        ck.targetAngle = ((ck.targetAngle || 0) + Math.PI * 0.72 + (Math.random() - 0.5) * 0.6) % (Math.PI * 2);
+        ck.aligned = this._isCrankAligned(ck);
+
+        this.triggerKineticSurge(ck.gear.x, ck.gear.y, power);
+        this._emitSteam(kin.pistonX, kin.pistonY - 6 * this.scale, 1.4);
+        this._emitSparks(ck.gear.x, ck.gear.y, 18, "#39e59f");
+        this.showToast(ck.id + " ALIGNED • RELAY SUCCESS +200", "#39e59f");
+        return { success: true, x: ck.gear.x, y: ck.gear.y, power: power, label: ck.id };
+      }
+
+      // FAILURE: misaligned
+      ck.charge = Math.max(0, (ck.charge || 0) - 0.15);
+      ck.activeFlash = 0.85;
+      ck.resultType = "fail";
+      ck.resultTimer = 0.95;
+      this._emitSparks(ck.gear.x, ck.gear.y, 10, "#ff5a67");
+      this.showToast(ck.id + " MISALIGNED • MATCH TARGET NOTCH", "#ff5a67");
+      return { success: false, x: ck.gear.x, y: ck.gear.y, power: 0, label: ck.id };
+    }
+
+    activateTarget(target) {
+      if (!target) return null;
+      if (target.kind === "crank") {
+        this.selectCrank(target.index);
+        return this.activateSelectedCrank();
+      }
+      if (target.kind === "relay") {
+        const r = this.relays[target.index];
+        if (!r) return null;
+        r.pulse = 1;
+        this.triggerKineticSurge(r.x, r.y, 1.05);
+        this._emitSparks(r.x, r.y, 12, P.orbOuter);
+        this.showToast("RELAY " + r.id + " ACTIVATED • CONDUIT PULSE", P.orbOuter);
+        return { x: r.x, y: r.y, power: 1.05, label: r.id };
+      }
+      if (target.kind === "machine") {
+        const m = this.machines[target.index];
+        if (!m) return null;
+        m.glowLevel = 1;
+        this.windBoost = Math.min(1.5, this.windBoost + 0.65);
+        this._emitSteam(m.exhaustX, m.exhaustY - 4 * this.scale, 1.5);
+        this._emitSparks(m.x + m.w * 0.5, m.y + m.h * 0.5, 10, P.brassLight);
+        this.showToast(m.label + " OVERDRIVE • PRESSURE BOOST", P.brassLight);
+        return { x: m.x + m.w * 0.5, y: m.y + m.h * 0.5, power: 0.9, label: m.label };
+      }
+      return null;
+    }
+
     _getCrankKinematics(ck) {
       const g = ck.gear;
       const pinX = g.x + Math.cos(g.angle) * ck.crankRadius;
@@ -705,6 +980,7 @@
       this._drawRelays(ctx);
       this._drawPulses(ctx);
       this._drawSteam(ctx);
+      this._drawInteractionFeedback(ctx);
     }
 
     _drawSilhouetteGears(ctx) {
@@ -1379,6 +1655,193 @@
         ctx.fill();
       }
       ctx.restore();
+    }
+
+    _drawInteractionFeedback(ctx) {
+      const s = this.scale;
+
+      // 0. Target alignment notches + success/failure rings on ALL cranks
+      for (let i = 0; i < this.cranks.length; i++) {
+        const ck = this.cranks[i];
+        const r = ck.gear.radius + 11 * s;
+        const tAngle = ck.targetAngle || 0;
+        const tol = ck.tolerance || 0.42;
+
+        ctx.save();
+        ctx.translate(ck.gear.x, ck.gear.y);
+
+        // Target alignment zone arc
+        ctx.beginPath();
+        ctx.arc(0, 0, r, tAngle - tol, tAngle + tol);
+        ctx.strokeStyle = ck.aligned ? "#39e59f" : "rgba(230, 184, 106, 0.72)";
+        ctx.lineWidth = ck.aligned ? 5 * s : 3.5 * s;
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        // Target notch diamond marker
+        const nx = Math.cos(tAngle) * (r + 5 * s);
+        const ny = Math.sin(tAngle) * (r + 5 * s);
+        ctx.fillStyle = ck.aligned ? "#39e59f" : P.brassLight;
+        ctx.beginPath();
+        ctx.arc(nx, ny, (ck.aligned ? 4.2 : 3.2) * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Success / Failure confirmation flash ring
+        if (ck.resultTimer > 0 && ck.resultType) {
+          const isOk = ck.resultType === "success";
+          const ratio = ck.resultTimer / (isOk ? 1.1 : 0.95);
+          ctx.beginPath();
+          ctx.arc(0, 0, r + (1 - ratio) * 26 * s, 0, Math.PI * 2);
+          ctx.strokeStyle = isOk
+            ? "rgba(57, 229, 159, " + ratio.toFixed(3) + ")"
+            : "rgba(255, 90, 103, " + ratio.toFixed(3) + ")";
+          ctx.lineWidth = 4;
+          ctx.stroke();
+
+          ctx.font = "800 " + Math.max(12, Math.round(16 * s)) + "px 'Cascadia Code', Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = isOk ? "#39e59f" : "#ff5a67";
+          ctx.fillText(isOk ? "✓" : "✕", 0, -r - 16 * s);
+        }
+
+        ctx.restore();
+      }
+
+      // 1. Selected crank reticle & curved charge meter
+      const sel = this.cranks[this.selectedCrankIndex];
+      if (sel) {
+        const r = sel.gear.radius + 13 * s;
+        ctx.save();
+        ctx.translate(sel.gear.x, sel.gear.y);
+
+        // Rotating dashed selection ring
+        ctx.save();
+        ctx.rotate(this.time * 0.55);
+        ctx.setLineDash([8 * s, 6 * s]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.strokeStyle =
+          sel.activeFlash > 0.25
+            ? "rgba(77, 224, 214, 0.85)"
+            : "rgba(240, 203, 130, 0.68)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // Charge arc (0-100%)
+        const charge = clamp(sel.charge || 0, 0, 1);
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 5 * s, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * charge);
+        ctx.strokeStyle = charge >= 0.99 ? P.orbOuter : P.brassLight;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // Compact badge
+        const badgeY = r + 17 * s;
+        ctx.font = "700 " + Math.max(8, Math.round(9.5 * s)) + "px 'Cascadia Code', Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = sel.aligned ? "#39e59f" : P.brassLight;
+        ctx.fillText(
+          sel.aligned ? sel.id + " READY [F]" : sel.id + " " + Math.round(charge * 100) + "%",
+          0,
+          badgeY
+        );
+
+        // Active mouse drag handle line
+        if (this.draggingCrankIndex === this.selectedCrankIndex) {
+          const hx = Math.cos(this.dragAngle) * (r + 12 * s);
+          const hy = Math.sin(this.dragAngle) * (r + 12 * s);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(hx, hy);
+          ctx.strokeStyle = "rgba(77, 224, 214, 0.85)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(hx, hy, 5 * s, 0, Math.PI * 2);
+          ctx.fillStyle = P.orbOuter;
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      // 2. Hovered mechanism highlight + action tooltip
+      if (this.hoveredTarget) {
+        const ht = this.hoveredTarget;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ht.x, ht.y, ht.radius + 3 * s, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(77, 224, 214, 0.72)";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        const tipW = 166 * s;
+        const tipH = 30 * s;
+        const tipX = clamp(ht.x - tipW * 0.5, 10, this.width - tipW - 10);
+        const tipY = ht.y - ht.radius - tipH - 12 * s < 54
+          ? ht.y + ht.radius + 14 * s
+          : ht.y - ht.radius - tipH - 12 * s;
+
+        ctx.fillStyle = "rgba(9, 13, 20, 0.88)";
+        ctx.strokeStyle = "rgba(77, 224, 214, 0.5)";
+        ctx.lineWidth = 1;
+        this._roundedRect(ctx, tipX, tipY, tipW, tipH, 6 * s);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.font = "700 " + Math.max(8, Math.round(9 * s)) + "px 'Cascadia Code', Consolas, monospace";
+        ctx.fillStyle = P.orbOuter;
+        ctx.fillText(ht.label, tipX + tipW * 0.5, tipY + 12 * s);
+        ctx.font = "600 " + Math.max(7, Math.round(8 * s)) + "px 'Cascadia Code', Consolas, monospace";
+        ctx.fillStyle = P.textMuted;
+        ctx.fillText(ht.hint, tipX + tipW * 0.5, tipY + 23 * s);
+        ctx.restore();
+      }
+
+      // 3. Torque / activation sparks
+      ctx.save();
+      for (let i = 0; i < this.interactionSparks.length; i++) {
+        const sp = this.interactionSparks[i];
+        const a = Math.max(0, 1 - sp.age / sp.life);
+        ctx.globalAlpha = a;
+        ctx.fillStyle = sp.color;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+
+      // 4. Interaction status toast
+      if (this.statusToast) {
+        const st = this.statusToast;
+        const alpha = clamp(st.timer / 0.55, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = "700 " + Math.max(9, Math.round(10.5 * s)) + "px 'Cascadia Code', Consolas, monospace";
+        const tw = Math.min(this.width - 24, ctx.measureText(st.text).width + 26);
+        const th = 26;
+        const tx = (this.width - tw) * 0.5;
+        const ty = 64;
+
+        ctx.fillStyle = "rgba(9, 13, 20, 0.85)";
+        ctx.strokeStyle = st.color;
+        ctx.lineWidth = 1;
+        this._roundedRect(ctx, tx, ty, tw, th, 999);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = st.color;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(st.text, this.width * 0.5, ty + th * 0.5 + 0.5);
+        ctx.restore();
+      }
     }
 
     _roundedRect(ctx, x, y, w, h, r) {

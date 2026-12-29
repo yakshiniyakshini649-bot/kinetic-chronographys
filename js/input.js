@@ -22,6 +22,14 @@
         id: null,
         x: 0,
         y: 0,
+        hoverX: 0,
+        hoverY: 0,
+        hasHover: false,
+        downX: 0,
+        downY: 0,
+        justPressed: false,
+        justReleased: false,
+        draggingCrank: false,
         lastTapTime: 0,
       };
 
@@ -31,6 +39,7 @@
       this._onPointerDown = this._onPointerDown.bind(this);
       this._onPointerMove = this._onPointerMove.bind(this);
       this._onPointerUp = this._onPointerUp.bind(this);
+      this._onPointerLeave = this._onPointerLeave.bind(this);
 
       this.attach();
     }
@@ -41,6 +50,7 @@
       window.addEventListener("blur", this._onBlur);
 
       this.canvas.addEventListener("pointerdown", this._onPointerDown);
+      this.canvas.addEventListener("pointerleave", this._onPointerLeave);
       window.addEventListener("pointermove", this._onPointerMove);
       window.addEventListener("pointerup", this._onPointerUp);
       window.addEventListener("pointercancel", this._onPointerUp);
@@ -52,6 +62,7 @@
       window.removeEventListener("blur", this._onBlur);
 
       this.canvas.removeEventListener("pointerdown", this._onPointerDown);
+      this.canvas.removeEventListener("pointerleave", this._onPointerLeave);
       window.removeEventListener("pointermove", this._onPointerMove);
       window.removeEventListener("pointerup", this._onPointerUp);
       window.removeEventListener("pointercancel", this._onPointerUp);
@@ -92,6 +103,19 @@
       if (code === "KeyM") {
         this.queuedActions.add("toggleMute");
       }
+      if (code === "Tab") {
+        event.preventDefault();
+        this.queuedActions.add("nextCrank");
+      }
+      if (code === "Digit1") {
+        this.queuedActions.add("selectCrank0");
+      }
+      if (code === "Digit2") {
+        this.queuedActions.add("selectCrank1");
+      }
+      if (code === "KeyF") {
+        this.queuedActions.add("activateMechanism");
+      }
     }
 
     _onKeyUp(event) {
@@ -102,12 +126,26 @@
       this.keys.clear();
       this.pointer.active = false;
       this.pointer.id = null;
+      this.pointer.draggingCrank = false;
+      this.pointer.justPressed = false;
+      this.pointer.justReleased = false;
     }
 
     _updatePointerCoords(event) {
       const rect = this.canvas.getBoundingClientRect();
-      this.pointer.x = event.clientX - rect.left;
-      this.pointer.y = event.clientY - rect.top;
+      const px = event.clientX - rect.left;
+      const py = event.clientY - rect.top;
+      this.pointer.x = px;
+      this.pointer.y = py;
+      this.pointer.hoverX = px;
+      this.pointer.hoverY = py;
+      this.pointer.hasHover = true;
+    }
+
+    _onPointerLeave() {
+      if (!this.pointer.active) {
+        this.pointer.hasHover = false;
+      }
     }
 
     _onPointerDown(event) {
@@ -118,6 +156,9 @@
       this.pointer.active = true;
       this.pointer.id = event.pointerId;
       this._updatePointerCoords(event);
+      this.pointer.downX = this.pointer.x;
+      this.pointer.downY = this.pointer.y;
+      this.pointer.justPressed = true;
 
       // Quick double-tap triggers Kinetic Dash for touch/mouse players.
       const now = performance.now();
@@ -130,17 +171,42 @@
     }
 
     _onPointerMove(event) {
+      this._updatePointerCoords(event);
       if (!this.pointer.active || event.pointerId !== this.pointer.id) {
         return;
       }
-      this._updatePointerCoords(event);
     }
 
     _onPointerUp(event) {
       if (event.pointerId === this.pointer.id) {
         this.pointer.active = false;
         this.pointer.id = null;
+        this.pointer.draggingCrank = false;
+        this.pointer.justReleased = true;
       }
+    }
+
+    getCrankRotateInput() {
+      let dir = 0;
+      if (this.keys.has("KeyQ")) dir -= 1;
+      if (this.keys.has("KeyE")) dir += 1;
+      return dir;
+    }
+
+    consumePointerPress() {
+      if (this.pointer.justPressed) {
+        this.pointer.justPressed = false;
+        return { x: this.pointer.downX, y: this.pointer.downY };
+      }
+      return null;
+    }
+
+    consumePointerRelease() {
+      if (this.pointer.justReleased) {
+        this.pointer.justReleased = false;
+        return true;
+      }
+      return false;
     }
 
     consumeAction(name) {
@@ -169,7 +235,7 @@
         return { x: x / len, y: y / len, source: "keyboard" };
       }
 
-      if (this.pointer.active) {
+      if (this.pointer.active && !this.pointer.draggingCrank) {
         const dx = this.pointer.x - playerX;
         const dy = this.pointer.y - playerY;
         const dist = Math.hypot(dx, dy);

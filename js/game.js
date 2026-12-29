@@ -355,10 +355,122 @@
       }
 
       this._updatePlayer(dt);
+      this._updateEnvironmentInteraction(dt);
       this._updateSpawners(dt);
       this._updateOrbs(dt);
       this._updateHazards(dt);
       this._updateEffects(dt);
+    }
+
+    _updateEnvironmentInteraction(dt) {
+      if (!this.env) return;
+
+      if (this.input.consumeAction("nextCrank")) {
+        this.env.cycleCrank();
+      }
+      if (this.input.consumeAction("selectCrank0")) {
+        this.env.selectCrank(0);
+      }
+      if (this.input.consumeAction("selectCrank1")) {
+        this.env.selectCrank(1);
+      }
+      if (this.input.consumeAction("activateMechanism")) {
+        this.sound.unlock();
+        const act = this.env.activateSelectedCrank();
+        if (act) {
+          if (act.success) {
+            this.state.score += 200;
+            if (this.state.score > this.state.bestScore) {
+              this.state.bestScore = this.state.score;
+              saveBestScore(this.state.bestScore);
+            }
+            this.sound.playPickup(this.state.combo + 2, true);
+            this._spawnShockwave(act.x, act.y, 18, 108, "#39e59f", 0.48);
+            this.state.popups.push({
+              x: act.x,
+              y: act.y - 24,
+              text: "ALIGNED +200",
+              color: "#39e59f",
+              age: 0,
+              duration: 0.9,
+            });
+          } else {
+            this.state.shake = Math.max(this.state.shake, 6);
+            this.sound.playHit();
+            this._spawnShockwave(act.x, act.y, 14, 72, "#ff5a67", 0.35);
+            this.state.popups.push({
+              x: act.x,
+              y: act.y - 24,
+              text: "MISALIGNED",
+              color: "#ff5a67",
+              age: 0,
+              duration: 0.78,
+            });
+          }
+        }
+      }
+
+      // Keyboard crank rotation (Q = CCW, E = CW)
+      const rotDir = this.input.getCrankRotateInput();
+      if (rotDir !== 0) {
+        this.env.rotateSelectedCrank(rotDir * 3.1 * dt);
+      }
+
+      const ptr = this.input.pointer;
+      if (ptr.hasHover) {
+        this.env.hoveredTarget = this.env.hitTestInteractive(ptr.hoverX, ptr.hoverY);
+      } else {
+        this.env.hoveredTarget = null;
+      }
+
+      const press = this.input.consumePointerPress();
+      if (press) {
+        const hit = this.env.hitTestInteractive(press.x, press.y);
+        if (hit && hit.kind === "crank") {
+          this.env.selectCrank(hit.index);
+          this.env.draggingCrankIndex = hit.index;
+          ptr.draggingCrank = true;
+          const ck = this.env.cranks[hit.index];
+          this.env.setCrankTargetAngle(
+            hit.index,
+            Math.atan2(press.y - ck.gear.y, press.x - ck.gear.x)
+          );
+        } else if (hit && (hit.kind === "relay" || hit.kind === "machine")) {
+          this.sound.unlock();
+          const act = this.env.activateTarget(hit);
+          if (act) {
+            this.sound.playPickup(this.state.combo, hit.kind === "machine");
+            this._spawnShockwave(act.x, act.y, 16, 86, CFG.palette.orbOuter, 0.4);
+          }
+        }
+      }
+
+      if (this.env.draggingCrankIndex >= 0 && ptr.active) {
+        const ck = this.env.cranks[this.env.draggingCrankIndex];
+        if (ck) {
+          this.env.setCrankTargetAngle(
+            this.env.draggingCrankIndex,
+            Math.atan2(ptr.y - ck.gear.y, ptr.x - ck.gear.x)
+          );
+        }
+      }
+
+      if (this.input.consumePointerRelease()) {
+        this.env.draggingCrankIndex = -1;
+        ptr.draggingCrank = false;
+      }
+
+      // Dynamic cursor feedback
+      if (this.canvas.style) {
+        if (this.env.draggingCrankIndex >= 0) {
+          this.canvas.style.cursor = "grabbing";
+        } else if (this.env.hoveredTarget) {
+          this.canvas.style.cursor =
+            this.env.hoveredTarget.kind === "crank" ? "grab" : "pointer";
+        } else {
+          this.canvas.style.cursor = "crosshair";
+        }
+      }
     }
 
     _updatePlayer(dt) {
