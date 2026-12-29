@@ -116,11 +116,28 @@
         this.beatWindow = 0.22;
         this.levelGoal = 3;
       } else {
-        this.beatBpm = 88;
-        this.beatWindow = 0.16;
+        this.beatBpm = 94;
+        this.beatWindow = 0.15;
         this.levelGoal = 0;
       }
       this._buildLayout(this.width, this.height);
+    }
+
+    getConveyorDriftAt(x, y) {
+      if (this.level < 2 || !this.conveyors.length) {
+        return { x: 0, y: 0 };
+      }
+      const speedScale = 0.95 + this.windStrength * 0.45;
+      for (let i = 0; i < this.conveyors.length; i++) {
+        const cv = this.conveyors[i];
+        const minX = Math.min(cv.x1, cv.x2);
+        const maxX = Math.max(cv.x1, cv.x2);
+        const beltHalf = cv.thickness * 1.15;
+        if (x >= minX && x <= maxX && Math.abs(y - cv.y1) <= beltHalf) {
+          return { x: cv.direction * 145 * speedScale, y: 0 };
+        }
+      }
+      return { x: 0, y: 0 };
     }
 
     _buildLayout(w, h) {
@@ -982,15 +999,23 @@
 
         if (this.level === 1) {
           this.levelSyncs += 1;
-          if (this.levelSyncs >= this.levelGoal) {
-            this.setLevel(2);
-            this.showToast("LEVEL 1 COMPLETE • LEVEL 2 UNLOCKED!", "#39e59f");
-          } else {
-            this.showToast(
-              "SYNCED (" + this.levelSyncs + "/" + this.levelGoal + ") • +" + bonus,
-              "#39e59f"
-            );
-          }
+          const levelComplete = this.levelSyncs >= this.levelGoal;
+          this.showToast(
+            levelComplete
+              ? "LEVEL 1 COMPLETE • RELAY R-01 SYNCHRONIZED!"
+              : "SYNCED (" + this.levelSyncs + "/" + this.levelGoal + ") • +" + bonus,
+            "#39e59f"
+          );
+          return {
+            success: true,
+            levelComplete: levelComplete,
+            bonus: bonus,
+            streak: this.syncStreak,
+            x: ck.gear.x,
+            y: ck.gear.y,
+            power: power,
+            label: ck.id,
+          };
         } else {
           this.showToast(
             ck.id + " SYNCED • STREAK x" + this.syncStreak + " • +" + bonus,
@@ -1977,10 +2002,37 @@
       // 5. Master Beat Synchronization bar (bottom-center above hint strip)
       this._drawMasterBeatBar(ctx);
 
-      // 6. Level 1 simple step-by-step tutorial banner
+      // 6. Level 1 guide banner / Level 2 compact status pill
       if (this.level === 1 && !this.statusToast) {
         this._drawLevel1Guide(ctx);
+      } else if (this.level >= 2 && !this.statusToast) {
+        this._drawLevel2Banner(ctx);
       }
+    }
+
+    _drawLevel2Banner(ctx) {
+      const s = this.scale;
+      const text =
+        "LEVEL " + this.level + "  •  DUAL CRANKS & CONVEYORS  •  " + this.beatBpm + " BPM";
+      ctx.save();
+      ctx.font = "700 " + Math.max(8, Math.round(9.5 * s)) + "px 'Cascadia Code', Consolas, monospace";
+      const tw = Math.min(this.width - 28, ctx.measureText(text).width + 24);
+      const th = 22;
+      const tx = (this.width - tw) * 0.5;
+      const ty = 62;
+
+      ctx.fillStyle = "rgba(9, 13, 20, 0.78)";
+      ctx.strokeStyle = "rgba(77, 224, 214, 0.42)";
+      ctx.lineWidth = 1;
+      this._roundedRect(ctx, tx, ty, tw, th, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = P.orbOuter;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, this.width * 0.5, ty + th * 0.5 + 0.5);
+      ctx.restore();
     }
 
     _drawLevel1Guide(ctx) {
@@ -2020,6 +2072,34 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(stepText, this.width * 0.5, ty + th * 0.5 + 0.5);
+
+      // Compact Level 1 progress bar + successful activation counter directly beneath banner
+      const pbW = 190 * s;
+      const pbH = 8 * s;
+      const pbX = (this.width - pbW) * 0.5;
+      const pbY = ty + th + 8 * s;
+      const progress = clamp(this.levelSyncs / Math.max(1, this.levelGoal), 0, 1);
+
+      ctx.fillStyle = "rgba(9, 13, 20, 0.8)";
+      ctx.strokeStyle = "rgba(230, 184, 106, 0.45)";
+      ctx.lineWidth = 1;
+      this._roundedRect(ctx, pbX, pbY, pbW, pbH, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      if (progress > 0) {
+        ctx.fillStyle = "#39e59f";
+        this._roundedRect(ctx, pbX + 1, pbY + 1, (pbW - 2) * progress, pbH - 2, 999);
+        ctx.fill();
+      }
+
+      ctx.font = "700 " + Math.max(8, Math.round(9 * s)) + "px 'Cascadia Code', Consolas, monospace";
+      ctx.fillStyle = "#39e59f";
+      ctx.fillText(
+        "SUCCESSFUL ACTIVATIONS: " + this.levelSyncs + " / " + this.levelGoal,
+        this.width * 0.5,
+        pbY + pbH + 10 * s
+      );
       ctx.restore();
     }
 

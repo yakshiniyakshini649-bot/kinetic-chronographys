@@ -22,14 +22,22 @@
 
       overlayMenu: document.getElementById("overlay-menu"),
       overlayPause: document.getElementById("overlay-pause"),
+      overlayVictory: document.getElementById("overlay-victory"),
       overlayGameOver: document.getElementById("overlay-gameover"),
       bottomHint: document.getElementById("bottom-hint"),
 
       btnStart: document.getElementById("btn-start"),
       btnResume: document.getElementById("btn-resume"),
       btnPauseRestart: document.getElementById("btn-pause-restart"),
+      btnNextLevel: document.getElementById("btn-next-level"),
+      btnRetryLevel: document.getElementById("btn-retry-level"),
       btnRestart: document.getElementById("btn-restart"),
       btnMenu: document.getElementById("btn-menu"),
+
+      victorySyncs: document.getElementById("victory-syncs"),
+      victoryScore: document.getElementById("victory-score"),
+      victoryTime: document.getElementById("victory-time"),
+      victoryBest: document.getElementById("victory-best"),
 
       finalScore: document.getElementById("final-score"),
       finalBest: document.getElementById("final-best"),

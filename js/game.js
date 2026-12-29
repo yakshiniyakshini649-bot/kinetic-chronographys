@@ -135,6 +135,25 @@
       this.ui.btnRestart.addEventListener("click", () => this.startNewRun());
       this.ui.btnMenu.addEventListener("click", () => this.returnToMenu());
       this.ui.btnMute.addEventListener("click", () => this.toggleMute());
+      if (this.ui.btnRetryLevel) {
+        this.ui.btnRetryLevel.addEventListener("click", () => this.startNewRun());
+      }
+      if (this.ui.btnNextLevel) {
+        this.ui.btnNextLevel.addEventListener("click", () => this.startNextLevel());
+      }
+    }
+
+    startNextLevel() {
+      this.sound.unlock();
+      this.input.clearActions();
+      if (this.env) {
+        this.env.setLevel(2);
+        this.env.showToast("LEVEL 2 • DUAL CRANKS & 4 RELAYS ACTIVE!", "#4de0d6");
+      }
+      this.state.mode = "playing";
+      this.state.integrity = CFG.player.maxIntegrity;
+      this.canvas.focus();
+      this._syncUI();
     }
 
     _handleResize() {
@@ -399,6 +418,10 @@
               age: 0,
               duration: 0.9,
             });
+            if (act.levelComplete) {
+              this.state.mode = "victory";
+              this._syncUI();
+            }
           } else {
             this.state.shake = Math.max(this.state.shake, 6);
             this.sound.playHit();
@@ -537,6 +560,15 @@
 
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+
+      // In Level 2+, crossing a moving conveyor belt pushes the player along its direction
+      if (this.env) {
+        const drift = this.env.getConveyorDriftAt(p.x, p.y);
+        if (drift.x !== 0 || drift.y !== 0) {
+          p.x += drift.x * dt;
+          p.y += drift.y * dt;
+        }
+      }
 
       // Soft bounce at arena boundaries
       const minX = cfg.margin;
@@ -891,9 +923,27 @@
       this.ui.bottomHint.hidden = mode !== "playing";
       this.ui.overlayMenu.hidden = mode !== "menu";
       this.ui.overlayPause.hidden = mode !== "paused";
+      if (this.ui.overlayVictory) {
+        this.ui.overlayVictory.hidden = mode !== "victory";
+      }
       this.ui.overlayGameOver.hidden = mode !== "gameover";
 
       this._updateHUD();
+
+      if (mode === "victory" && this.ui.overlayVictory) {
+        if (this.ui.victorySyncs && this.env) {
+          this.ui.victorySyncs.textContent = this.env.levelSyncs + " / " + this.env.levelGoal;
+        }
+        if (this.ui.victoryScore) {
+          this.ui.victoryScore.textContent = String(this.state.score);
+        }
+        if (this.ui.victoryTime) {
+          this.ui.victoryTime.textContent = formatTime(this.state.elapsed);
+        }
+        if (this.ui.victoryBest) {
+          this.ui.victoryBest.textContent = String(this.state.bestScore);
+        }
+      }
 
       if (mode === "gameover") {
         this.ui.finalScore.textContent = String(this.state.score);

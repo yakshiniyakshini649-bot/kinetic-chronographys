@@ -100,6 +100,38 @@
         </div>
       </div>
 
+      <!-- Level Victory Overlay -->
+      <div class="overlay overlay--dim" id="overlay-victory" hidden>
+        <div class="overlay-card overlay-card--compact">
+          <p class="eyebrow" style="color: #39e59f;">RELAY SYNCHRONIZED</p>
+          <h2 class="overlay-heading">Level 1 Complete</h2>
+
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="hud-label">ACTIVATIONS</span>
+              <span class="summary-value" style="color: #39e59f;" id="victory-syncs">3 / 3</span>
+            </div>
+            <div class="summary-item">
+              <span class="hud-label">SCORE</span>
+              <span class="summary-value hud-value--gold" id="victory-score">0</span>
+            </div>
+            <div class="summary-item">
+              <span class="hud-label">TIME</span>
+              <span class="summary-value" id="victory-time">00:00</span>
+            </div>
+            <div class="summary-item">
+              <span class="hud-label">BEST</span>
+              <span class="summary-value hud-value--teal" id="victory-best">0</span>
+            </div>
+          </div>
+
+          <div class="overlay-actions">
+            <button class="primary-btn" id="btn-next-level" type="button">Next Level</button>
+            <button class="secondary-btn" id="btn-retry-level" type="button">Retry</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Game Over Overlay -->
       <div class="overlay overlay--dim" id="overlay-gameover" hidden>
         <div class="overlay-card overlay-card--compact">
