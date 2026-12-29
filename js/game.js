@@ -203,6 +203,10 @@
       s.shockwaves = [];
       s.popups = [];
 
+      if (this.env) {
+        this.env.setLevel(1);
+      }
+
       // Seed two welcoming orbs immediately so the arena feels alive
       this._spawnOrb(false);
       this._spawnOrb(false);
@@ -379,7 +383,8 @@
         const act = this.env.activateSelectedCrank();
         if (act) {
           if (act.success) {
-            this.state.score += 200;
+            const pts = act.bonus || 300;
+            this.state.score += pts;
             if (this.state.score > this.state.bestScore) {
               this.state.bestScore = this.state.score;
               saveBestScore(this.state.bestScore);
@@ -389,7 +394,7 @@
             this.state.popups.push({
               x: act.x,
               y: act.y - 24,
-              text: "ALIGNED +200",
+              text: "SYNC +" + pts,
               color: "#39e59f",
               age: 0,
               duration: 0.9,
@@ -401,7 +406,7 @@
             this.state.popups.push({
               x: act.x,
               y: act.y - 24,
-              text: "MISALIGNED",
+              text: act.reason || "MISALIGNED",
               color: "#ff5a67",
               age: 0,
               duration: 0.78,

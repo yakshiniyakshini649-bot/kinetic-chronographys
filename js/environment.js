@@ -80,6 +80,21 @@
       this.interactionSparks = [];
       this.statusToast = null;
 
+      // Level progression (Level 1 = focused 1 crank + 1 relay tutorial)
+      this.level = 1;
+      this.levelSyncs = 0;
+      this.levelGoal = 3;
+
+      // Master Beat Synchronization system
+      this.beatBpm = 62;
+      this.beatPhase = 0; // 0..1 sweeps across the timing bar; center (0.5) is the sync gate
+      this.beatDir = 1; // ping-pong indicator across bar for crisp readability
+      this.beatWindow = 0.22;
+      this.inBeatWindow = false;
+      this.syncStreak = 0;
+      this.beatFlashType = null; // "sync" | "miss" | null
+      this.beatFlashTimer = 0;
+
       this._buildLayout(width, height);
       this._seedWindStreaks();
     }
@@ -89,6 +104,23 @@
       this.height = Math.max(240, height);
       this._buildLayout(this.width, this.height);
       this._seedWindStreaks();
+    }
+
+    setLevel(level) {
+      this.level = Math.max(1, level | 0);
+      this.levelSyncs = 0;
+      this.selectedCrankIndex = 0;
+      this.draggingCrankIndex = -1;
+      if (this.level === 1) {
+        this.beatBpm = 62;
+        this.beatWindow = 0.22;
+        this.levelGoal = 3;
+      } else {
+        this.beatBpm = 88;
+        this.beatWindow = 0.16;
+        this.levelGoal = 0;
+      }
+      this._buildLayout(this.width, this.height);
     }
 
     _buildLayout(w, h) {
@@ -440,6 +472,40 @@
         }
       );
 
+      if (this.level === 1) {
+        // Level 1: single crank + single relay station for a clean, focused tutorial
+        this.relays = [relayNW];
+        this.gears = [gIntake, gUpper, gLower, gCrankL];
+        this.turbines = this.turbines.slice(0, 1);
+        this.machines = this.machines.slice(0, 1);
+        this.cranks = this.cranks.slice(0, 1);
+        this.cranks[0].tolerance = 0.5;
+        this.conveyors = [];
+        this.conduits = [
+          {
+            from: relayNW,
+            to: { x: gIntake.x, y: gIntake.y },
+            cp: { x: gIntake.x - 10 * s, y: relayNW.y + 42 * s },
+          },
+          {
+            from: { x: leftMachX + leftMachW * 0.5, y: leftMachY + leftMachH * 0.4 },
+            to: relayNW,
+            cp: { x: leftMachX + 20 * s, y: h * 0.5 },
+          },
+        ];
+        this.pulses = [];
+        for (let i = 0; i < this.conduits.length; i++) {
+          this.pulses.push({
+            conduitIndex: i,
+            t: Math.random(),
+            speed: 0.26,
+            color: i % 2 === 0 ? P.orbOuter : P.brassLight,
+            radius: 3.4 * s,
+          });
+        }
+        return;
+      }
+
       // Seed ambient conduit energy pulses
       this.pulses = [];
       for (let i = 0; i < this.conduits.length; i++) {
@@ -561,6 +627,24 @@
       );
 
       this.driveAngle += step * this.windStrength * 1.12;
+
+      // Advance Master Beat Synchronization indicator (ping-pong 0..1, center 0.5 is SYNC)
+      const beatsPerSec = (this.beatBpm / 60) * (0.92 + Math.min(0.32, this.windBoost * 0.18));
+      this.beatPhase += this.beatDir * beatsPerSec * step;
+      if (this.beatPhase >= 1) {
+        this.beatPhase = 1;
+        this.beatDir = -1;
+      } else if (this.beatPhase <= 0) {
+        this.beatPhase = 0;
+        this.beatDir = 1;
+      }
+      this.inBeatWindow = Math.abs(this.beatPhase - 0.5) <= this.beatWindow;
+      if (this.beatFlashTimer > 0) {
+        this.beatFlashTimer = Math.max(0, this.beatFlashTimer - dt);
+        if (this.beatFlashTimer === 0) {
+          this.beatFlashType = null;
+        }
+      }
 
       // Update silhouette gears
       for (let i = 0; i < this.silhouetteGears.length; i++) {
@@ -873,33 +957,80 @@
       const ck = this.cranks[this.selectedCrankIndex];
       if (!ck) return null;
       const kin = this._getCrankKinematics(ck);
+      const isAligned = this._isCrankAligned(ck);
+      const onBeat = this.inBeatWindow;
 
-      if (this._isCrankAligned(ck)) {
-        // SUCCESS: aligned with target notch!
-        const power = 0.9 + (ck.charge || 0) * 0.9;
+      if (isAligned && onBeat) {
+        // PERFECT SYNC: aligned AND inside the master beat window!
+        this.syncStreak += 1;
+        const bonus = 300 + (this.syncStreak - 1) * 50;
+        const power = 1.0 + (ck.charge || 0) * 0.9;
         ck.charge = 0.15;
         ck.activeFlash = 1;
         ck.resultType = "success";
         ck.resultTimer = 1.1;
-        // Shift target notch to a fresh angle for the next alignment
-        ck.targetAngle = ((ck.targetAngle || 0) + Math.PI * 0.72 + (Math.random() - 0.5) * 0.6) % (Math.PI * 2);
+        ck.targetAngle =
+          ((ck.targetAngle || 0) + Math.PI * 0.72 + (Math.random() - 0.5) * 0.6) % (Math.PI * 2);
         ck.aligned = this._isCrankAligned(ck);
 
+        this.beatFlashType = "sync";
+        this.beatFlashTimer = 0.65;
+
         this.triggerKineticSurge(ck.gear.x, ck.gear.y, power);
-        this._emitSteam(kin.pistonX, kin.pistonY - 6 * this.scale, 1.4);
-        this._emitSparks(ck.gear.x, ck.gear.y, 18, "#39e59f");
-        this.showToast(ck.id + " ALIGNED • RELAY SUCCESS +200", "#39e59f");
-        return { success: true, x: ck.gear.x, y: ck.gear.y, power: power, label: ck.id };
+        this._emitSteam(kin.pistonX, kin.pistonY - 6 * this.scale, 1.5);
+        this._emitSparks(ck.gear.x, ck.gear.y, 20, "#39e59f");
+
+        if (this.level === 1) {
+          this.levelSyncs += 1;
+          if (this.levelSyncs >= this.levelGoal) {
+            this.setLevel(2);
+            this.showToast("LEVEL 1 COMPLETE • LEVEL 2 UNLOCKED!", "#39e59f");
+          } else {
+            this.showToast(
+              "SYNCED (" + this.levelSyncs + "/" + this.levelGoal + ") • +" + bonus,
+              "#39e59f"
+            );
+          }
+        } else {
+          this.showToast(
+            ck.id + " SYNCED • STREAK x" + this.syncStreak + " • +" + bonus,
+            "#39e59f"
+          );
+        }
+        return {
+          success: true,
+          bonus: bonus,
+          streak: this.syncStreak,
+          x: ck.gear.x,
+          y: ck.gear.y,
+          power: power,
+          label: ck.id,
+        };
       }
 
-      // FAILURE: misaligned
+      // FAILURE: either misaligned or off-beat
+      this.syncStreak = 0;
+      this.beatFlashType = "miss";
+      this.beatFlashTimer = 0.55;
       ck.charge = Math.max(0, (ck.charge || 0) - 0.15);
       ck.activeFlash = 0.85;
       ck.resultType = "fail";
       ck.resultTimer = 0.95;
+      const reason = !isAligned && !onBeat
+        ? "MISALIGNED & OFF-BEAT"
+        : !isAligned
+        ? "MISALIGNED"
+        : "OFF-BEAT";
       this._emitSparks(ck.gear.x, ck.gear.y, 10, "#ff5a67");
-      this.showToast(ck.id + " MISALIGNED • MATCH TARGET NOTCH", "#ff5a67");
-      return { success: false, x: ck.gear.x, y: ck.gear.y, power: 0, label: ck.id };
+      this.showToast(ck.id + " " + reason + " • SYNC AT CENTER GATE", "#ff5a67");
+      return {
+        success: false,
+        reason: reason,
+        x: ck.gear.x,
+        y: ck.gear.y,
+        power: 0,
+        label: ck.id,
+      };
     }
 
     activateTarget(target) {
@@ -1842,6 +1973,121 @@
         ctx.fillText(st.text, this.width * 0.5, ty + th * 0.5 + 0.5);
         ctx.restore();
       }
+
+      // 5. Master Beat Synchronization bar (bottom-center above hint strip)
+      this._drawMasterBeatBar(ctx);
+
+      // 6. Level 1 simple step-by-step tutorial banner
+      if (this.level === 1 && !this.statusToast) {
+        this._drawLevel1Guide(ctx);
+      }
+    }
+
+    _drawLevel1Guide(ctx) {
+      const s = this.scale;
+      const ck = this.cranks[0];
+      if (!ck) return;
+
+      let stepText = "LEVEL 1 (" + this.levelSyncs + "/" + this.levelGoal + ")  •  ";
+      let color = P.brassLight;
+
+      if (!ck.aligned) {
+        stepText += "STEP 1: ROTATE CRANK-A (Q/E OR DRAG) TO AMBER NOTCH";
+        color = P.brassLight;
+      } else if (!this.inBeatWindow) {
+        stepText += "STEP 2: WAIT FOR DIAMOND TO REACH CENTER GATE";
+        color = P.orbOuter;
+      } else {
+        stepText += "STEP 3: PRESS [F] NOW TO SYNC RELAY R-01!";
+        color = "#39e59f";
+      }
+
+      ctx.save();
+      ctx.font = "700 " + Math.max(9, Math.round(10 * s)) + "px 'Cascadia Code', Consolas, monospace";
+      const tw = Math.min(this.width - 28, ctx.measureText(stepText).width + 28);
+      const th = 26;
+      const tx = (this.width - tw) * 0.5;
+      const ty = 64;
+
+      ctx.fillStyle = "rgba(9, 13, 20, 0.84)";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      this._roundedRect(ctx, tx, ty, tw, th, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(stepText, this.width * 0.5, ty + th * 0.5 + 0.5);
+      ctx.restore();
+    }
+
+    _drawMasterBeatBar(ctx) {
+      const s = this.scale;
+      const barW = Math.min(this.width - 60, 290 * s);
+      const barH = 14 * s;
+      const bx = (this.width - barW) * 0.5;
+      const by = this.height - 54 * s;
+
+      ctx.save();
+
+      // Track backing
+      ctx.fillStyle = "rgba(9, 13, 20, 0.82)";
+      ctx.strokeStyle =
+        this.beatFlashType === "sync"
+          ? "#39e59f"
+          : this.beatFlashType === "miss"
+          ? "#ff5a67"
+          : "rgba(230, 184, 106, 0.42)";
+      ctx.lineWidth = this.beatFlashTimer > 0 ? 2 : 1.2;
+      this._roundedRect(ctx, bx, by, barW, barH, barH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Center SYNC timing window
+      const winW = barW * this.beatWindow * 2;
+      const winX = bx + (barW - winW) * 0.5;
+      ctx.fillStyle = this.inBeatWindow
+        ? "rgba(57, 229, 159, 0.36)"
+        : "rgba(230, 184, 106, 0.2)";
+      this._roundedRect(ctx, winX, by + 2, winW, barH - 4, 4);
+      ctx.fill();
+
+      // Exact center beat tick line
+      const midX = bx + barW * 0.5;
+      ctx.strokeStyle = this.inBeatWindow ? "#39e59f" : P.brassLight;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(midX, by - 3);
+      ctx.lineTo(midX, by + barH + 3);
+      ctx.stroke();
+
+      // Moving timing indicator diamond
+      const ix = bx + this.beatPhase * barW;
+      const iy = by + barH * 0.5;
+      const dr = (this.inBeatWindow ? 7 : 5.5) * s;
+      ctx.fillStyle = this.inBeatWindow ? "#39e59f" : P.orbOuter;
+      ctx.beginPath();
+      ctx.moveTo(ix, iy - dr);
+      ctx.lineTo(ix + dr * 0.75, iy);
+      ctx.lineTo(ix, iy + dr);
+      ctx.lineTo(ix - dr * 0.75, iy);
+      ctx.closePath();
+      ctx.fill();
+
+      // Compact label above bar
+      ctx.font = "700 " + Math.max(8, Math.round(9 * s)) + "px 'Cascadia Code', Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = this.inBeatWindow ? "#39e59f" : P.brassLight;
+      const labelText = this.syncStreak > 0
+        ? "MASTER BEAT • STREAK x" + this.syncStreak
+        : this.inBeatWindow
+        ? "MASTER BEAT • SYNC NOW [F]"
+        : "MASTER BEAT";
+      ctx.fillText(labelText, midX, by - 7 * s);
+
+      ctx.restore();
     }
 
     _roundedRect(ctx, x, y, w, h, r) {
