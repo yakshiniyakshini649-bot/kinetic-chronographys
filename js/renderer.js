@@ -32,7 +32,7 @@
 
       this.centerX = this.width / 2;
       this.centerY = this.height / 2;
-      this.dialRadius = Math.min(this.width, this.height) * 0.43;
+      this.dialRadius = Math.min(this.width, this.height) * 0.37;
 
       return { width: this.width, height: this.height, dpr: this.dpr };
     }
@@ -50,6 +50,9 @@
       }
 
       this._drawBackground(ctx, state);
+      if (state.env) {
+        state.env.drawStructures(ctx);
+      }
       this._drawMotes(ctx, state.motes, state.clock);
       this._drawShockwaves(ctx, state.shockwaves);
       this._drawOrbs(ctx, state.orbs, state.clock);
@@ -94,6 +97,11 @@
         ctx.lineTo(w, y);
       }
       ctx.stroke();
+
+      // Deep silhouette gears & flowing wind currents behind the central dial
+      if (state.env) {
+        state.env.drawBackdrop(ctx);
+      }
 
       // Rotating outer escapement gear arcs
       ctx.save();
@@ -453,14 +461,14 @@
     }
 
     _drawTelemetry(ctx, state) {
-      const boxW = 212;
-      const boxH = 104;
+      const boxW = 216;
+      const boxH = 122;
       const x = this.width - boxW - 14;
       const y = this.height - boxH - 14;
 
       ctx.save();
-      ctx.fillStyle = "rgba(9, 13, 20, 0.82)";
-      ctx.strokeStyle = "rgba(230, 184, 106, 0.35)";
+      ctx.fillStyle = "rgba(9, 13, 20, 0.84)";
+      ctx.strokeStyle = "rgba(230, 184, 106, 0.38)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       if (typeof ctx.roundRect === "function") {
@@ -474,7 +482,7 @@
       ctx.font = "600 11px 'Cascadia Code', Consolas, monospace";
       ctx.fillStyle = PALETTE.playerRing;
       ctx.textAlign = "left";
-      ctx.fillText("LOOP TELEMETRY (F3/T)", x + 12, y + 20);
+      ctx.fillText("LOOP TELEMETRY (T/F3)", x + 12, y + 20);
 
       ctx.fillStyle = PALETTE.text;
       ctx.fillText("FPS: " + state.telemetry.fps.toFixed(0), x + 12, y + 40);
@@ -495,6 +503,14 @@
         x + 12,
         y + 92
       );
+      if (state.env) {
+        ctx.fillStyle = PALETTE.playerGlow;
+        ctx.fillText(
+          "WIND: " + state.env.getWindKnots().toFixed(1) + " kt  G:" + state.env.gears.length + " R:" + state.env.relays.length,
+          x + 12,
+          y + 110
+        );
+      }
 
       ctx.restore();
     }

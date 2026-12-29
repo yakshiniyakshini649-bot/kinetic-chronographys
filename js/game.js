@@ -41,6 +41,7 @@
       this.renderer = new KC.Renderer(canvas);
       this.input = new KC.InputController(canvas);
       this.sound = new KC.SoundEngine();
+      this.env = new KC.MechanicalEnvironment(this.renderer.width, this.renderer.height);
 
       this.rafId = null;
       this.lastTimestamp = 0;
@@ -48,6 +49,7 @@
 
       this.state = {
         mode: "menu", // menu | playing | paused | gameover
+        env: this.env,
         clock: 0,
         elapsed: 0,
         score: 0,
@@ -137,6 +139,9 @@
 
     _handleResize() {
       const size = this.renderer.resize();
+      if (this.env) {
+        this.env.resize(size.width, size.height);
+      }
       const margin = CFG.player.margin;
       const p = this.state.player;
       p.x = clamp(p.x, margin, Math.max(margin, size.width - margin));
@@ -246,6 +251,9 @@
       this._updateTelemetry(rawDt > 0 ? rawDt : dt);
       this._handleGlobalActions();
       this._updateAmbient(dt);
+      if (this.env) {
+        this.env.update(dt, this.state.mode === "paused");
+      }
 
       if (this.state.mode === "playing") {
         this._updatePlaying(dt);
@@ -380,6 +388,9 @@
         p.angle = Math.atan2(dy, dx);
         this.state.shake = Math.max(this.state.shake, 4.5);
         this.sound.playDash();
+        if (this.env) {
+          this.env.triggerKineticSurge(p.x, p.y, 0.55);
+        }
         this._spawnShockwave(p.x, p.y, 10, 56, CFG.palette.playerRing, 0.28);
         this._spawnBurst(p.x, p.y, 10, CFG.palette.playerRing, 180);
       }
@@ -585,6 +596,9 @@
 
       const color = orb.gold ? CFG.palette.orbGold : CFG.palette.orbOuter;
       this.sound.playPickup(s.combo, orb.gold);
+      if (this.env) {
+        this.env.triggerKineticSurge(orb.x, orb.y, orb.gold ? 1.1 : 0.72);
+      }
       this._spawnBurst(orb.x, orb.y, orb.gold ? 18 : 12, color, 200);
       this._spawnShockwave(orb.x, orb.y, orb.radius, orb.radius * 4.2, color, 0.35);
       s.popups.push({
@@ -631,6 +645,9 @@
             }
             this._spawnBurst(hz.x, hz.y, 16, CFG.palette.playerRing, 240);
             this._spawnShockwave(hz.x, hz.y, hz.radius, hz.radius * 3.5, CFG.palette.playerRing, 0.3);
+            if (this.env) {
+              this.env.triggerKineticSurge(hz.x, hz.y, 0.9);
+            }
             this.state.popups.push({
               x: hz.x,
               y: hz.y - 8,

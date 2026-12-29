@@ -32,6 +32,30 @@
       hazardTelegraph: "rgba(255, 90, 103, 0.45)",
       text: "#f5f1e6",
       textMuted: "#98a4b8",
+      // Wind-powered mechanical environment (antique brass, copper, steel, enamel)
+      brassLight: "#f0cb82",
+      brassMid: "#c99546",
+      brassDark: "#6d4c1f",
+      brassRim: "rgba(240, 203, 130, 0.48)",
+      copper: "#c77d52",
+      copperDark: "#6e3f25",
+      steelLight: "#8e9bb0",
+      steelMid: "#4d596b",
+      steelDark: "#242c38",
+      beltRubber: "#19212e",
+      beltSlat: "#3b485b",
+      windStream: "rgba(176, 228, 224, 0.22)",
+      conduitGlow: "rgba(77, 224, 214, 0.55)",
+      enamelRecess: "#0d1420",
+    },
+
+    environment: {
+      windBase: 1.0,
+      windGustAmp: 0.42,
+      windBoostDecay: 1.4,
+      windStreakCount: 18,
+      steamPoolMax: 48,
+      relayPulseSpeed: 0.85,
     },
 
     player: {
